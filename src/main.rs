@@ -155,9 +155,8 @@ async fn send_camera_frame_buffer_udp_task(
     )
     .unwrap();
 
+    camera.get_framebuffer(); // Throw away the first call to get a fresh framebuffer
     loop {
-        camera.get_framebuffer();
-        // take two frames to get a fresh one
         let framebuffer = camera.get_framebuffer();
         
         if let Some(framebuffer) = framebuffer {
@@ -172,7 +171,7 @@ async fn send_camera_frame_buffer_udp_task(
         } else {
             log::error!("no framebuffer");
         }
-        Timer::after_millis(1000).await;
+        Timer::after_millis(40).await;
     }
 }
 
