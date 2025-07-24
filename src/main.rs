@@ -163,7 +163,7 @@ async fn send_camera_frame_buffer_udp_task(
         if let Some(framebuffer) = framebuffer {
             log::info!("Framebuffer size: {}", framebuffer.data().len());
             let data = framebuffer.data();
-            match socket.send_to(data, "192.168.15.15:4001") {
+            match socket.send_to(data, "192.168.15.13:4001") {
                 Ok(_) => {
                     log::info!("Sent camera data through UDP")
                 }
