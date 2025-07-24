@@ -1,18 +1,11 @@
 use embassy_executor::Spawner;
 use embassy_time::Timer;
-use esp_idf_svc::hal::delay::Delay;
 use esp_idf_svc::hal::gpio::{
-    self, AnyIOPin, AnyInputPin, AnyOutputPin, InputPin, OutputPin, Pins,
+    self, OutputPin,
 };
-use esp_idf_svc::hal::gpio::{IOPin, PinDriver};
-use esp_idf_svc::hal::io::Write;
+use esp_idf_svc::hal::gpio::{PinDriver};
 use esp_idf_svc::hal::peripherals;
-use esp_idf_svc::hal::prelude::Peripherals;
-use esp_idf_svc::http::server::EspHttpServer;
-use esp_idf_svc::http::Method;
-use esp_idf_svc::mdns::EspMdns;
 use std::net::UdpSocket;
-use std::sync::Arc;
 
 use crate::espcam::Camera;
 
@@ -52,54 +45,14 @@ async fn main(spawner: Spawner) {
 
     log::info!("Hello, world!");
 
-    let mut led_gpio = peripherals.pins.gpio2.downgrade_output();
-    let led_pin = gpio::PinDriver::output(&mut led_gpio).unwrap();
+    let led_gpio = peripherals.pins.gpio4.downgrade_output();
+    let led_pin = gpio::PinDriver::output(led_gpio).unwrap();
     // spawner.spawn(blink_task(led_pin)).unwrap();
 
     let _async_wifi = wifi_connection::connect_wifi(peripherals.modem).await;
 
     let socket = UdpSocket::bind("0.0.0.0:4000").expect("couldn't bind to address");
     log::info!("Successfull socket binding");
-
-    // let server_config = esp_idf_svc::http::server::Configuration::default();
-    // let mut server = EspHttpServer::new(&server_config).unwrap();
-
-    // server
-    //     .fn_handler("/camera.jpg", Method::Get, move |request| {
-    //         camera.get_framebuffer();
-    //         // take two frames to get a fresh one
-    //         let framebuffer = camera.get_framebuffer();
-
-    //         if let Some(framebuffer) = framebuffer {
-    //             let data = framebuffer.data();
-
-    //             let headers = [
-    //                 ("Content-Type", "image/jpeg"),
-    //                 ("Content-Length", &data.len().to_string()),
-    //             ];
-    //             let mut response = request.into_response(200, Some("OK"), &headers).unwrap();
-    //             response.write_all(data).unwrap();
-    //         } else {
-    //             let mut response = request.into_ok_response().unwrap();
-    //             response.write_all("no framebuffer".as_bytes()).unwrap();
-    //         }
-
-    //         Ok::<(), esp_idf_svc::hal::io::EspIOError>(())
-    //     })
-    //     .unwrap();
-
-    // let mut mdns = EspMdns::take().unwrap();
-    // mdns.set_hostname("boboquinhas").unwrap();
-
-    // // Advertise the HTTP server
-    // mdns.add_service(
-    //     Some("ESP HTTP Server"),
-    //     "_http",
-    //     "_tcp",
-    //     server_config.http_port,
-    //     &[],
-    // )
-    // .unwrap();
 
     let camera_pins = CameraPins {
         gpio32: peripherals.pins.gpio32,
@@ -160,11 +113,11 @@ async fn send_camera_frame_buffer_udp_task(
         let framebuffer = camera.get_framebuffer();
         
         if let Some(framebuffer) = framebuffer {
-            log::info!("Framebuffer size: {}", framebuffer.data().len());
+            log::debug!("Framebuffer size: {}", framebuffer.data().len());
             let data = framebuffer.data();
             match socket.send_to(data, "192.168.15.13:4001") {
                 Ok(_) => {
-                    log::info!("Sent camera data through UDP")
+                    log::debug!("Sent camera data through UDP")
                 }
                 Err(e) => log::error!("Couldn't send camera data through UDP.\nError: {}", e),
             }
