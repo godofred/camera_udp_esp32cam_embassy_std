@@ -104,7 +104,7 @@ async fn send_camera_frame_buffer_udp_task(
         camera_pins.gpio26,
         camera_pins.gpio27,
         esp_idf_sys::camera::pixformat_t_PIXFORMAT_JPEG,
-        esp_idf_sys::camera::framesize_t_FRAMESIZE_XGA,
+        esp_idf_sys::camera::framesize_t_FRAMESIZE_VGA,
     )
     .unwrap();
 
@@ -115,7 +115,7 @@ async fn send_camera_frame_buffer_udp_task(
         if let Some(framebuffer) = framebuffer {
             log::debug!("Framebuffer size: {}", framebuffer.data().len());
             let data = framebuffer.data();
-            match socket.send_to(data, "192.168.15.13:4001") {
+            match socket.send_to(data, "231.2.3.1:4001") {
                 Ok(_) => {
                     log::debug!("Sent camera data through UDP")
                 }
