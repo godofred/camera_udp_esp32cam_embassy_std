@@ -1,7 +1,8 @@
 use embassy_executor::Spawner;
 use embassy_time::Timer;
+use esp_idf_svc::hal::delay::Delay;
 use esp_idf_svc::hal::gpio::{
-    self, OutputPin,
+    self, AnyIOPin, Gpio12, IOPin, OutputPin
 };
 use esp_idf_svc::hal::gpio::{PinDriver};
 use esp_idf_svc::hal::peripherals;
@@ -72,11 +73,16 @@ async fn main(spawner: Spawner) {
         gpio27: peripherals.pins.gpio27,
     };
 
+    // spawner
+    //     .spawn(send_camera_frame_buffer_udp_task(
+    //         camera_pins,
+    //         socket,
+    //     ))
+    //     .unwrap();
+
+    let dht11_pin = peripherals.pins.gpio15.downgrade();
     spawner
-        .spawn(send_camera_frame_buffer_udp_task(
-            camera_pins,
-            socket,
-        ))
+        .spawn(send_dht11_udp_task(dht11_pin, socket))
         .unwrap();
 
     std::mem::forget(_async_wifi);
@@ -104,7 +110,7 @@ async fn send_camera_frame_buffer_udp_task(
         camera_pins.gpio26,
         camera_pins.gpio27,
         esp_idf_sys::camera::pixformat_t_PIXFORMAT_JPEG,
-        esp_idf_sys::camera::framesize_t_FRAMESIZE_VGA,
+        esp_idf_sys::camera::framesize_t_FRAMESIZE_XGA,
     )
     .unwrap();
 
@@ -115,7 +121,11 @@ async fn send_camera_frame_buffer_udp_task(
         if let Some(framebuffer) = framebuffer {
             log::debug!("Framebuffer size: {}", framebuffer.data().len());
             let data = framebuffer.data();
-            match socket.send_to(data, "231.2.3.1:4001") {
+            let data_type: u8 = 1;
+            let mut packet = Vec::with_capacity(1 + data.len());
+            packet.push(data_type);
+            packet.extend_from_slice(data);
+            match socket.send_to(&packet, "231.2.3.1:4001") {
                 Ok(_) => {
                     log::debug!("Sent camera data through UDP")
                 }
@@ -125,6 +135,42 @@ async fn send_camera_frame_buffer_udp_task(
             log::error!("no framebuffer");
         }
         Timer::after_millis(40).await;
+    }
+}
+
+
+#[embassy_executor::task]
+async fn send_dht11_udp_task(dht11_pin: AnyIOPin, socket: UdpSocket) {
+    let mut delay = Delay::new_default();
+
+    let mut dht11 = gpio::PinDriver::input_output_od(dht11_pin).unwrap();
+    dht11.set_high().unwrap();
+
+    loop {
+        match dht11::read_dht11(&mut delay, &mut dht11).await {
+            Ok(measurement) => {
+                let measurement_string = format!(
+                    "Temp: {}°C - RH: {}%",
+                    measurement.temperature, measurement.humidity,
+                );
+                log::info!("{}", measurement_string);
+                
+                let data_bytes = measurement_string.as_bytes();
+                let data_type: u8 = 0;
+                let mut packet = Vec::with_capacity(1 + data_bytes.len());
+                packet.push(data_type);
+                packet.extend_from_slice(data_bytes);
+
+                match socket.send_to(&packet, "231.2.3.1:4001") {
+                    Ok(_) => {
+                        log::debug!("Sent DHT11 data through UDP")
+                    },
+                    Err(_) => log::error!("Couldn't send DHT11 data through UDP"),
+                }
+            }
+            Err(error) => log::error!("Invalid DHT11 read\n{error:?}"),
+        }
+        Timer::after_millis(2000).await;
     }
 }
 
