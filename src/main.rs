@@ -2,7 +2,7 @@ use embassy_executor::Spawner;
 use embassy_time::Timer;
 use esp_idf_svc::hal::delay::Delay;
 use esp_idf_svc::hal::gpio::{
-    self, AnyIOPin, Gpio12, IOPin, OutputPin
+    self, AnyIOPin, IOPin, OutputPin
 };
 use esp_idf_svc::hal::gpio::{PinDriver};
 use esp_idf_svc::hal::peripherals;
@@ -54,6 +54,7 @@ async fn main(spawner: Spawner) {
 
     let socket = UdpSocket::bind("0.0.0.0:4000").expect("couldn't bind to address");
     log::info!("Successfull socket binding");
+    let socket: &'static UdpSocket = Box::leak(Box::new(socket));
 
     let camera_pins = CameraPins {
         gpio32: peripherals.pins.gpio32,
@@ -73,12 +74,12 @@ async fn main(spawner: Spawner) {
         gpio27: peripherals.pins.gpio27,
     };
 
-    // spawner
-    //     .spawn(send_camera_frame_buffer_udp_task(
-    //         camera_pins,
-    //         socket,
-    //     ))
-    //     .unwrap();
+    spawner
+        .spawn(send_camera_frame_buffer_udp_task(
+            camera_pins,
+            socket,
+        ))
+        .unwrap();
 
     let dht11_pin = peripherals.pins.gpio15.downgrade();
     spawner
@@ -91,7 +92,7 @@ async fn main(spawner: Spawner) {
 #[embassy_executor::task]
 async fn send_camera_frame_buffer_udp_task(
     camera_pins: CameraPins,
-    socket: UdpSocket,
+    socket: &'static UdpSocket,
 ) {
     let camera = Camera::new(
         camera_pins.gpio32,
@@ -140,7 +141,7 @@ async fn send_camera_frame_buffer_udp_task(
 
 
 #[embassy_executor::task]
-async fn send_dht11_udp_task(dht11_pin: AnyIOPin, socket: UdpSocket) {
+async fn send_dht11_udp_task(dht11_pin: AnyIOPin, socket: &'static UdpSocket) {
     let mut delay = Delay::new_default();
 
     let mut dht11 = gpio::PinDriver::input_output_od(dht11_pin).unwrap();
