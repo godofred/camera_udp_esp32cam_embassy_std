@@ -23,6 +23,7 @@ default = []
 experimental = ["esp-idf-svc/experimental"]
 
 [dependencies]
+static_cell = "2"
 log = "0.4"
 toml-cfg    = "=0.2.0"
 embedded-svc = "0.28.1"
@@ -39,15 +40,16 @@ esp-idf-sys = "0.36.1"
 
 # b) With embassy-executor:
 embassy-executor = { version = "0.7", features = ["executor-thread", "arch-std"] }
-embassy-time = "0.4.0"
+embassy-time = "0.5.0"
 # NOTE: if you use embassy-time with embassy-executor you don't need the generic-queue-8 feature
 
 # --- Temporary workaround for embassy-executor < 0.8 ---
-esp-idf-svc = { version = "0.51", features = ["embassy-time-driver", "embassy-sync"] }
+esp-idf-svc = { version = "0.51", features = ["embassy-time-driver"] }
+embassy-sync = { version = "0.7.2", features = ["std"] }
 critical-section = { version = "1.1", features = ["std"], default-features = false }
 
 [build-dependencies]
-embuild = "0.33"
+embuild = "0.33.1"
 toml-cfg    = "=0.2.0"
 
 [package.metadata.esp-idf-sys]

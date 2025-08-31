@@ -18,7 +18,7 @@ pub struct Config {
     wifi_dhcp_hostname: &'static str,
 }
 
-pub async fn connect_wifi<'d>(modem: Modem) -> Result<AsyncWifi<wifi::EspWifi<'d>>, EspError> {
+pub async fn async_connect_wifi<'d>(modem: Modem) -> Result<AsyncWifi<wifi::EspWifi<'d>>, EspError> {
     let wifi_config = CONFIG;
     let event_loop = EspSystemEventLoop::take().unwrap();
     let nvs = EspDefaultNvsPartition::take().unwrap();
@@ -70,4 +70,51 @@ pub async fn connect_wifi<'d>(modem: Modem) -> Result<AsyncWifi<wifi::EspWifi<'d
     log::info!("Device DHCP hostname: {:?}", hostname);
 
     Ok(async_wifi)
+}
+
+pub fn sync_connect_wifi<'d>(modem: Modem) -> Result<wifi::EspWifi<'d>, EspError> {
+    let wifi_config = CONFIG;
+    let event_loop = EspSystemEventLoop::take().unwrap();
+    let nvs = EspDefaultNvsPartition::take().unwrap();
+
+    let netif_config = netif::NetifConfiguration {
+        ip_configuration: Some(ipv4::Configuration::Client(
+            ipv4::ClientConfiguration::DHCP(ipv4::DHCPClientSettings {
+                hostname: Some(wifi_config.wifi_dhcp_hostname.try_into().unwrap()),
+            }),
+        )),
+        ..netif::NetifConfiguration::wifi_default_client()
+    };
+    let dhcp_netif = netif::EspNetif::new_with_conf(&netif_config).expect("Could not ");
+
+    let blocking_wifi_driver = wifi::WifiDriver::new(modem, event_loop.clone(), Some(nvs)).unwrap();
+    let mut blocking_wifi = wifi::EspWifi::wrap_all(
+        blocking_wifi_driver,
+        dhcp_netif,
+        #[cfg(esp_idf_esp_wifi_softap_support)]
+        netif::EspNetif::new(esp_idf_svc::netif::NetifStack::Ap).unwrap(),
+    )
+    .unwrap();
+
+    let client_config = wifi::ClientConfiguration {
+        ssid: wifi_config.wifi_ssid.try_into().unwrap(),
+        password: wifi_config.wifi_psk.try_into().unwrap(),
+        ..Default::default()
+    };
+
+    let wifi_config = wifi::Configuration::Client(client_config);
+    blocking_wifi.set_configuration(&wifi_config).unwrap();
+
+    log::info!("Starting wifi...");
+    blocking_wifi.start().unwrap();
+
+    log::info!("Connecting wifi...");
+    blocking_wifi.connect().unwrap();
+
+    let ip_info = blocking_wifi.sta_netif().get_ip_info().unwrap();
+    let hostname = blocking_wifi.sta_netif().get_hostname().unwrap();
+    log::info!("Device WiFi connection info: {:?}", ip_info);
+    log::info!("Device DHCP hostname: {:?}", hostname);
+
+    Ok(blocking_wifi)
 }

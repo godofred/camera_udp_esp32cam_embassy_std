@@ -1,3 +1,6 @@
+use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
+use core::cell::RefCell;
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use esp_idf_svc::hal::delay::Delay;
@@ -14,7 +17,9 @@ mod dht11;
 mod espcam;
 mod wifi_connection;
 
-    
+static IS_DHT11_RUNNING: Mutex<ThreadModeRawMutex, RefCell<bool>> = Mutex::new(RefCell::new(false));
+
+
 struct CameraPins {
     gpio32: gpio::Gpio32,
     gpio0: gpio::Gpio0,
@@ -50,7 +55,7 @@ async fn main(spawner: Spawner) {
     let led_pin = gpio::PinDriver::output(led_gpio).unwrap();
     // spawner.spawn(blink_task(led_pin)).unwrap();
 
-    let _async_wifi = wifi_connection::connect_wifi(peripherals.modem).await;
+    let _wifi = wifi_connection::async_connect_wifi(peripherals.modem).await;
 
     let socket = UdpSocket::bind("0.0.0.0:4000").expect("couldn't bind to address");
     log::info!("Successfull socket binding");
@@ -86,7 +91,7 @@ async fn main(spawner: Spawner) {
         .spawn(send_dht11_udp_task(dht11_pin, socket))
         .unwrap();
 
-    std::mem::forget(_async_wifi);
+    std::mem::forget(_wifi);
 }
 
 #[embassy_executor::task]
@@ -116,7 +121,18 @@ async fn send_camera_frame_buffer_udp_task(
     .unwrap();
 
     camera.get_framebuffer(); // Throw away the first call to get a fresh framebuffer
+    let mut execute: bool;
     loop {
+        Timer::after_millis(40).await;
+        execute = true;
+        IS_DHT11_RUNNING.lock(|f| {
+            let dht11_is_running = f.borrow_mut();
+            if *dht11_is_running{
+                execute = false;
+            }
+        });
+        if !execute { continue; }
+
         let framebuffer = camera.get_framebuffer();
         
         if let Some(framebuffer) = framebuffer {
@@ -135,7 +151,6 @@ async fn send_camera_frame_buffer_udp_task(
         } else {
             log::error!("no framebuffer");
         }
-        Timer::after_millis(40).await;
     }
 }
 
@@ -148,6 +163,10 @@ async fn send_dht11_udp_task(dht11_pin: AnyIOPin, socket: &'static UdpSocket) {
     dht11.set_high().unwrap();
 
     loop {
+        IS_DHT11_RUNNING.lock(|f| {
+            f.replace(true);
+        });
+
         match dht11::read_dht11(&mut delay, &mut dht11).await {
             Ok(measurement) => {
                 let measurement_string = format!(
@@ -171,7 +190,10 @@ async fn send_dht11_udp_task(dht11_pin: AnyIOPin, socket: &'static UdpSocket) {
             }
             Err(error) => log::error!("Invalid DHT11 read\n{error:?}"),
         }
-        Timer::after_millis(2000).await;
+        IS_DHT11_RUNNING.lock(|f| {
+            f.replace(false);
+        });
+        Timer::after_millis(1000).await;
     }
 }
 
